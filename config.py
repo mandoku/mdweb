@@ -69,8 +69,11 @@ class Config:
         # if the proxy chain changes.
         from werkzeug.middleware.proxy_fix import ProxyFix
         hops = int(os.environ.get('MDWEB_PROXY_HOPS', '2'))
+        # Caddy supplies one X-Forwarded-Proto value even when the client
+        # address chain contains both Cloudflare and Caddy.
+        proto_hops = int(os.environ.get('MDWEB_PROXY_PROTO_HOPS', '1'))
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=hops,
-                                x_proto=hops, x_host=hops)
+                                x_proto=proto_hops, x_host=hops)
 
 
 class DevelopmentConfig(Config):
