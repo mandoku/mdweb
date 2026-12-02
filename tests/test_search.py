@@ -9,6 +9,7 @@ import sys
 import tempfile
 import types
 import unittest
+from unittest.mock import patch
 import importlib.util
 
 
@@ -194,6 +195,28 @@ class TestFTS5SearchPipeline(unittest.TestCase):
             finally:
                 conn.close()
             self.assertGreater(n, 0)
+
+    def test_direct_build_resumes_at_work_boundary(self):
+        path = os.path.join(self.tmpdir, "resumed.sqlite")
+        emit_rows = self.indexer._emit_rows
+
+        def interrupt(source, txtid, juan):
+            if txtid == "XY990001":
+                raise RuntimeError("build interrupted")
+            return emit_rows(source, txtid, juan)
+
+        with patch.object(self.indexer, "_emit_rows", side_effect=interrupt):
+            with self.assertRaisesRegex(RuntimeError, "interrupted"):
+                self.indexer.build_corpus_direct(self.txtdir, path, rebuild=True)
+
+        self.indexer.build_corpus_direct(self.txtdir, path, resume=True)
+        conn = self.search_db.connect(path)
+        try:
+            actual = conn.execute("SELECT location FROM search_idx ORDER BY location").fetchall()
+            expected = self.conn.execute("SELECT location FROM search_idx ORDER BY location").fetchall()
+            self.assertEqual(actual, expected)
+        finally:
+            conn.close()
 
     def test_merge_is_idempotent_with_rebuild(self):
         before = self.conn.execute(

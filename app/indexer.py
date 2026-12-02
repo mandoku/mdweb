@@ -24,24 +24,11 @@ app/lib.py: `_ft_search_clause`).
 import glob
 import json
 import os
-import re
 import sqlite3
 
+from kanripo_search import LOOKAHEAD_CHARS, normalize, source_lines
+
 from .search_db import connect
-
-PB_RE = re.compile(r"<pb:([^_]+)_([^_]+)_([^-]+)-([^>]+)>")
-GAIJI_RE = re.compile(r"(&[^;]+;)")
-
-# Stripped from indexed content so searches ignore punctuation, ASCII
-# (annotations, IDs, markup) and any whitespace. The gaiji marker U+2B24
-# survives because it isn't in any of these ranges.
-#   \x00-\x7F             all ASCII
-#   \s                    whitespace (incl. U+3000 via the next range)
-#   \u3000-\u303F         CJK symbols and punctuation (、。「」『』 etc.)
-#   \uFF00-\uFFEF         halfwidth and fullwidth forms (ASCII + punct)
-DROP_RE = re.compile(r"[\x00-\x7F\s\u3000-\u303F\uFF00-\uFFEF]")
-
-LOOKAHEAD_CHARS = 32
 
 KRPX_EXT = ".krpx"
 
@@ -55,28 +42,13 @@ def _emit_rows(path, txtid, juan, lookahead=LOOKAHEAD_CHARS):
     the match starts. `line_len` is len(original line).
     """
     txtid8 = txtid[:8]
-    page = "0000"
-    line_no = 0
-    emitted = []  # (content, location)
+    emitted = []
     with open(path, encoding="utf-8") as fp:
-        for raw in fp:
-            line = raw.rstrip("\n")
-            m = PB_RE.search(line)
-            if m:
-                page = m.group(4)
-                line = PB_RE.sub("", line)
-            line = line.replace("¶", "").strip()
-            if not line:
-                continue
-            if line.startswith("#") or line.startswith(":"):
-                continue
-            line_no += 1
-            content = GAIJI_RE.sub("⬤", line)
-            content = DROP_RE.sub("", content)
-            if not content:
-                continue
-            location = f"{txtid}_{juan}:{page}:{line_no:04d}"
-            emitted.append((content, location))
+        for _, page, line_no, line in source_lines(fp):
+            content = normalize(line)
+            if content:
+                location = f"{txtid}_{juan}:{page}:{line_no:04d}"
+                emitted.append((content, location))
 
     for i, (content, location) in enumerate(emitted):
         remaining = lookahead
@@ -198,7 +170,7 @@ def build_all_text_indexes(txtdir, krpx_dir, rebuild=False, progress=None):
     return total
 
 
-def build_corpus_direct(txtdir, corpus_path, rebuild=False, progress=None):
+def build_corpus_direct(txtdir, corpus_path, rebuild=False, progress=None, *, resume=False):
     """Build the corpus FTS index directly from text files.
 
     Skips the per-text .krpx intermediate step: each juan's rows are
@@ -207,9 +179,15 @@ def build_corpus_direct(txtdir, corpus_path, rebuild=False, progress=None):
     (txtid, juan) being re-indexed are deleted by location prefix so
     repeated runs stay idempotent.
 
+    Resume an interrupted direct build only when the source snapshot is frozen.
+    Each work is committed as one transaction, so any work with committed rows
+    can be skipped.
+
     `progress`, if given, is called as progress(i, n_texts, txtid,
     rows_so_far) once per text.
     """
+    if resume and rebuild:
+        raise ValueError("Cannot resume and rebuild the same index.")
     conn = connect(corpus_path)
     try:
         if rebuild:
@@ -228,12 +206,20 @@ def build_corpus_direct(txtdir, corpus_path, rebuild=False, progress=None):
         txtids = _list_txtids(txtdir)
         n = len(txtids)
         total = 0
+        completed = set()
+        if resume:
+            rows = conn.execute("SELECT txtid, count(*) FROM search_idx GROUP BY txtid")
+            for txtid, count in rows:
+                completed.add(txtid)
+                total += count
         for i, txtid in enumerate(txtids, 1):
+            if txtid in completed:
+                continue
             for path in _juan_paths(txtdir, txtid):
                 _, juan = _parse_filename(path)
                 if not juan:
                     continue
-                if not rebuild:
+                if not rebuild and not resume:
                     conn.execute(
                         "DELETE FROM search_idx WHERE location LIKE ?",
                         (f"{txtid}_{juan}:%",),

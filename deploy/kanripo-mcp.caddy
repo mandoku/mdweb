@@ -1,0 +1,8 @@
+# Replace the existing bare reverse_proxy inside the kanripo.org site
+# block with these handlers. Preserve its existing logging configuration.
+handle /mcp {
+	reverse_proxy 127.0.0.1:5010
+}
+handle {
+	reverse_proxy localhost:5000
+}
