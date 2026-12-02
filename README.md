@@ -3,6 +3,90 @@ MdWeb
 
 Code for the Mandoku Webserver
 
+## Kanripo MCP
+
+The server provides Streamable HTTP access to a read-only snapshot of the
+upstream Kanripo master texts. The public deployment target is
+`https://kanripo.org/mcp`.
+Use `browse_catalog` to discover section and subsection IDs and the exact
+catalog dynasty labels. An example tool call is
+`search_passages(query="無上菩提", subsection="KR6q", dynasty="宋")`.
+Scopes combine by intersection. Pass the returned reference to `get_passage`
+for transcription context and use `count_matches` for counts of matching lines.
+Search uses the index's character normalization, including punctuation removal.
+Short queries are supported with a three-second query deadline.
+
+### Build and run
+
+With the existing MdWeb environment and a local mirror of the public Kanripo
+repositories, build a versioned snapshot. The builder reads the locally fetched
+`origin/master` refs for upstream Kanripo repositories. Refresh the mirror
+before a release and review the builder's skipped-work log for coverage gaps.
+
+```sh
+python -m kanripo_mcp.build_snapshot \
+  --mirror /home/Shared/krpdev/gh \
+  --metadata /home/Shared/krpdev/system \
+  --output /srv/kanripo/mcp/2026-12-02
+```
+
+Pass repeated `--work KR1a0001` arguments for a small test snapshot. A completed
+snapshot contains both the index and the source files. Keep it immutable after
+publication. Each service start resolves the version directory once. Cursors
+and passage references apply to that version.
+
+For a local smoke test, install `requirements/mcp.txt` in a separate virtual
+environment and run from the checkout root.
+
+```sh
+KANRIPO_MCP_SNAPSHOT=/srv/kanripo/mcp/2026-12-02 \
+KANRIPO_MCP_HOST=127.0.0.1:5010 \
+KANRIPO_MCP_ORIGIN=http://127.0.0.1:5010 \
+python -m uvicorn kanripo_mcp.server:from_environment --factory --port 5010
+```
+
+Connect an MCP client or MCP Inspector to `http://127.0.0.1:5010/mcp`, list the
+tools, and verify a scoped search and passage retrieval. Check representative
+short and common queries and confirm timeouts under concurrent load before
+exposing the service.
+
+### Deploy
+
+Install the code and its MCP virtual environment in `/opt/kanripo-mcp`. Create
+the unprivileged `kanripo-mcp` system user and give it read access to the snapshot
+directory. Point `/srv/kanripo/mcp/current` at the validated version. Install and
+start [the systemd unit](deploy/kanripo-mcp.service). The server listens on
+`127.0.0.1:5010` and accepts the public Host `kanripo.org` and the Origin
+`https://kanripo.org`. Server-to-server requests may omit Origin. Remove any
+previous environment overrides for the `www` host.
+
+Enable Apache's `proxy`, `proxy_http`, and `headers` modules. Add
+[the Apache routing snippet](deploy/kanripo-mcp.apache.conf) inside the existing
+`kanripo.org` HTTPS virtual host, before any catch-all proxy rule. If the apex
+host redirects to `www`, exempt `/mcp` from that redirect so MCP clients can
+POST directly to the endpoint. On Debian and Ubuntu, check and reload Apache
+with `sudo apache2ctl configtest && sudo systemctl reload apache2`.
+
+If Cloudflare fronts the site, make sure `kanripo.org/mcp` allows non-browser
+clients through any interactive challenge rules. Configure Apache to trust
+client-IP headers only from Cloudflare's proxy addresses if you need the MCP
+rate limit to distinguish visitors behind Cloudflare.
+
+Test from outside the host with an MCP client, or send an initialize request.
+
+```sh
+curl --fail-with-body https://kanripo.org/mcp \
+  -H 'Accept: application/json, text/event-stream' \
+  -H 'Content-Type: application/json' \
+  --data '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"smoke-test","version":"1"}}}'
+```
+
+Expect a JSON-RPC response naming the Kanripo server. To roll back a snapshot,
+repoint `current` to the previous version and restart the service. To remove
+the endpoint from public traffic, remove its Apache routing snippet and
+reload Apache. Follow the service journal for per-tool latency and timeouts
+and the Apache access log for 429s.
+
 GitHub sign-in
 --------------
 
@@ -24,3 +108,4 @@ Sign-in starts at `/login`. GitHub returns to `/login/github/authorized`,
 then the app redirects to `/login` to populate the signed-in user session.
 Flask-Dance's `redirect_to` setting controls that final app destination;
 it is separate from the callback URL configured at GitHub.
+

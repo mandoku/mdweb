@@ -6,6 +6,7 @@ from math import ceil
 import re
 from collections import defaultdict
 from difflib import SequenceMatcher
+from kanripo_search import match_clause as _ft_search_clause
 from .search_db import get_db  # re-exported for view layer
 ## dictionary stuff.  really should wrap this in an object?!
 md_re = re.compile(r"<[^>]*>|[　-㄀＀-￯\n¶]+|\t[^\n]+\n|\$[^;]+;")
@@ -225,34 +226,6 @@ def prevnext(page):
     return prev, next
 
 ## search
-
-
-def _escape_fts(key):
-    """Quote a user query for the FTS5 MATCH operator."""
-    return '"' + key.replace('"', '""') + '"'
-
-
-def _ft_search_clause(key):
-    """Return (where_sql, params_tail) for searching `content` for `key`.
-
-    The FTS5 trigram tokenizer requires queries of >=3 characters. Shorter
-    queries fall back to LIKE on the same column. In both cases an
-    instr() check anchors the match to the originating line: each row's
-    `content` carries a lookahead suffix copied from the following
-    lines (so cross-line phrases get indexed), and `line_len` records
-    the length of the original line. A hit is kept only when the match
-    begins within those first `line_len` characters; matches that fall
-    entirely in the suffix belong to the next row.
-    """
-    if len(key) >= 3:
-        return (
-            "search_idx MATCH ? AND instr(content, ?) BETWEEN 1 AND line_len",
-            (_escape_fts(key), key),
-        )
-    return (
-        "content LIKE ? AND instr(content, ?) BETWEEN 1 AND line_len",
-        ("%" + key + "%", key),
-    )
 
 
 def _filter_clause(filters, dynasty):
