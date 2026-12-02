@@ -27,7 +27,7 @@ before a release and review the builder's skipped-work log for coverage gaps.
 python -m kanripo_mcp.build_snapshot \
   --mirror /home/Shared/krpdev/gh \
   --metadata /home/Shared/krpdev/system \
-  --output /srv/kanripo/mcp/2026-12-02
+  --output data/mcp/2026-12-02
 ```
 
 Pass repeated `--work KR1a0001` arguments for a small test snapshot. A completed
@@ -39,7 +39,7 @@ For a local smoke test, install `requirements/mcp.txt` in a separate virtual
 environment and run from the checkout root.
 
 ```sh
-KANRIPO_MCP_SNAPSHOT=/srv/kanripo/mcp/2026-12-02 \
+KANRIPO_MCP_SNAPSHOT="$PWD/data/mcp/2026-12-02" \
 KANRIPO_MCP_HOST=127.0.0.1:5010 \
 KANRIPO_MCP_ORIGIN=http://127.0.0.1:5010 \
 python -m uvicorn kanripo_mcp.server:from_environment --factory --port 5010
@@ -52,10 +52,20 @@ exposing the service.
 
 ### Deploy
 
-Install the code and its MCP virtual environment in `/opt/kanripo-mcp`. Create
-the unprivileged `kanripo-mcp` system user and give it read access to the snapshot
-directory. Point `/srv/kanripo/mcp/current` at the validated version. Install and
-start [the systemd unit](deploy/kanripo-mcp.service). The server listens on
+The [systemd unit](deploy/kanripo-mcp.service) runs from
+`/home/Shared/baseline/mdweb` and reads the snapshot at
+`data/mcp/2026-12-02`. From the checkout, install the MCP dependencies in the
+virtual environment used by the unit.
+
+```sh
+cd /home/Shared/baseline/mdweb
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements/mcp.txt
+```
+
+Give the unprivileged `kanripo-mcp` system user read access to the checkout and
+snapshot and permission to traverse their parent directories. Install and start
+the unit. The server listens on
 `127.0.0.1:5010` and accepts the public Host `kanripo.org` and the Origin
 `https://kanripo.org`. Server-to-server requests may omit Origin. Remove any
 previous environment overrides for the `www` host.
@@ -81,8 +91,9 @@ curl --fail-with-body https://kanripo.org/mcp \
   --data '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"smoke-test","version":"1"}}}'
 ```
 
-Expect a JSON-RPC response naming the Kanripo server. To roll back a snapshot,
-repoint `current` to the previous version and restart the service. To remove
+Expect a JSON-RPC response naming the Kanripo server. To switch or roll back a
+snapshot, set `KANRIPO_MCP_SNAPSHOT` to the desired version directory in a
+systemd drop-in, reload the unit configuration, and restart the service. To remove
 the endpoint from public traffic, remove its Apache routing snippet and
 reload Apache. Follow the service journal for per-tool latency and timeouts
 and the Apache access log for 429s.

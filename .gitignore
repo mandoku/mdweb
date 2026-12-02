@@ -37,6 +37,7 @@ nosetests.xml
 
 # SQLite databases
 *.sqlite
+/data/mcp/
 
 # Virtual environment
 venv

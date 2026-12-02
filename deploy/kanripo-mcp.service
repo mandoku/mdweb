@@ -6,16 +6,16 @@ After=network.target
 Type=simple
 User=kanripo-mcp
 Group=kanripo-mcp
-WorkingDirectory=/opt/kanripo-mcp
-Environment=KANRIPO_MCP_SNAPSHOT=/srv/kanripo/mcp/current
+WorkingDirectory=/home/Shared/baseline/mdweb
+Environment=KANRIPO_MCP_SNAPSHOT=/home/Shared/baseline/mdweb/data/mcp/2026-12-02
 Environment=PYTHONDONTWRITEBYTECODE=1
-ExecStart=/opt/kanripo-mcp/.venv/bin/uvicorn kanripo_mcp.server:from_environment --factory --host 127.0.0.1 --port 5010 --workers 1 --proxy-headers --forwarded-allow-ips=127.0.0.1
+ExecStart=/home/Shared/baseline/mdweb/.venv/bin/uvicorn kanripo_mcp.server:from_environment --factory --host 127.0.0.1 --port 5010 --workers 1 --proxy-headers --forwarded-allow-ips=127.0.0.1
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
-ProtectHome=true
+ProtectHome=read-only
 
 [Install]
 WantedBy=multi-user.target

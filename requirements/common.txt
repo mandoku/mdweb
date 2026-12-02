@@ -3,6 +3,7 @@ Flask-Babel>=4.0
 Flask-Bootstrap>=3.3.7.1
 Flask-Dance>=7.0
 Flask-HTTPAuth>=4.8
+Flask-Limiter>=4,<5
 Flask-Login>=0.6
 Flask-Mail>=0.9.1
 Flask-Migrate>=4.0

@@ -1,4 +1,2 @@
 -r prod.txt
-Flask-SSLify>=0.1.8
-gunicorn>=21.2
 psycopg2-binary>=2.9
