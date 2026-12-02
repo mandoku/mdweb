@@ -21,7 +21,7 @@ limiter = Limiter(key_func=get_remote_address)
 #login_manager = LoginManager()
 #login_manager.session_protection = 'strong'
 #login_manager.login_view = 'auth.login'
-github_bp = make_github_blueprint(scope=["repo"])
+github_bp = make_github_blueprint(scope=["repo"], redirect_to="main.login")
 
 
 def create_app(config_name):
