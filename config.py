@@ -5,6 +5,7 @@ basedir = os.path.abspath(os.path.dirname(__file__))
 
 class Config:
     MDBASE = os.environ.get('MDWEB_MDBASE', "/home/Shared/krp")
+    CATALOG_DIR = os.environ.get("MDWEB_CATALOG_DIR", "/home/Shared/krp/KR-Catalog")
     TXTDIR = os.environ.get('MDWEB_TXTDIR', "/home/Shared/krp/gh")
     IDXDIR = os.environ.get('MDWEB_IDXDIR', "/home/Shared/krp/index")
     # Per-text .krpx files live under KRPX_DIR; merging produces the

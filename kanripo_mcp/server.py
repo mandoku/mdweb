@@ -1,10 +1,11 @@
 """Connect a Kanripo snapshot to an anonymous Streamable HTTP MCP endpoint."""
 
 import logging
+import math
 import os
 import threading
 import time
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from typing import Annotated, Literal
 
 from mcp.server import MCPServer
@@ -86,7 +87,7 @@ class MatchCounts(TypedDict):
 class RequestLimits:
     """Bound anonymous requests and the number of concurrent MCP operations."""
 
-    def __init__(self, app, requests_per_minute=60, concurrent=4):
+    def __init__(self, app, requests_per_minute=20, concurrent=4):
         self.app = app
         self.rate = requests_per_minute
         self.slots = threading.BoundedSemaphore(concurrent)
@@ -94,23 +95,28 @@ class RequestLimits:
         self.lock = threading.Lock()
 
     def consume(self, client):
-        now = time.monotonic()
+        """Return seconds until retry, or zero when admitted."""
         with self.lock:
-            last, tokens = self.clients.pop(client, (now, self.rate))
-            tokens = min(self.rate, tokens + (now - last) * self.rate / 60)
-            allowed = tokens >= 1
-            self.clients[client] = now, tokens - int(allowed)
+            now = time.monotonic()
+            times = self.clients.pop(client, deque())
+            while times and times[0] <= now - 60:
+                times.popleft()
+            self.clients[client] = times
             if len(self.clients) > 8192:
                 self.clients.popitem(last=False)
-        return allowed
+            if len(times) >= self.rate:
+                return max(1, math.ceil(times[0] + 60 - now))
+            times.append(now)
+            return 0
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http" or scope["path"] != "/mcp":
             await self.app(scope, receive, send)
             return
         client = (scope.get("client") or ("unknown",))[0]
-        if not self.consume(client):
-            await self.reject(scope, receive, send, "rate limit")
+        retry_after = self.consume(client)
+        if retry_after:
+            await self.reject(scope, receive, send, "rate limit", retry_after)
             return
         if not self.slots.acquire(blocking=False):
             await self.reject(scope, receive, send, "concurrency limit")
@@ -121,9 +127,9 @@ class RequestLimits:
             self.slots.release()
 
     @staticmethod
-    async def reject(scope, receive, send, reason):
+    async def reject(scope, receive, send, reason, retry_after=2):
         LOG.info("mcp rejected: %s", reason)
-        response = JSONResponse({"error": reason}, status_code=429, headers={"Retry-After": "2"})
+        response = JSONResponse({"error": reason}, status_code=429, headers={"Retry-After": str(retry_after)})
         await response(scope, receive, send)
 
 

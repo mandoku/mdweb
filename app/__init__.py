@@ -18,6 +18,7 @@ db = SQLAlchemy()
 pagedown = PageDown()
 mybabel = Babel()
 limiter = Limiter(key_func=get_remote_address)
+api_limit = limiter.shared_limit("20 per minute", scope="api")
 #login_manager = LoginManager()
 #login_manager.session_protection = 'strong'
 #login_manager.login_view = 'auth.login'
