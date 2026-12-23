@@ -13,6 +13,7 @@ from . import main
 #     CommentForm
 from .. import db
 from .. import lib
+from ..catalog import SOURCES, collection_rows
 from .. import mybabel
 #from ..models import Permission, Role, User, Post, Comment
 #from ..decorators import admin_required, permission_required
@@ -28,7 +29,7 @@ from .. import mandoku_view
 from .. import kr2tls
 import git, requests, sys
 
-from app import limiter
+from app import api_limit, limiter
 
 
 link_re = re.compile(r'\[\[([^\]]+)\]\[([^\]]+)')
@@ -59,6 +60,7 @@ def static_from_root():
     return send_from_directory(current_app.static_folder, request.path[1:])
 
 @main.route('/api')
+@api_limit
 def api_doc():
     return render_template("apidoc.html")
 
@@ -339,6 +341,8 @@ def catalog():
         cat = [{'ID': r['prefix'],
                 'TITLE': f"{r['label']} ({r['n']})" if r['label'] else f"({r['n']})",
                 'TYPE': 'collection'} for r in rows]
+    elif coll in SOURCES:
+        cat = collection_rows(db, current_app.config['CATALOG_DIR'], coll)
     else:
         rows = db.execute(
             "SELECT txtid FROM metadata WHERE txtid LIKE ? ORDER BY txtid",

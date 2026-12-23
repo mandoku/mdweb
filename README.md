@@ -3,6 +3,19 @@ MdWeb
 
 Code for the Mandoku Webserver
 
+## Catalog collections
+
+Set `MDWEB_CATALOG_DIR` to the KR-Catalog checkout (default
+`/home/Shared/krp/KR-Catalog`). The catalog reads edition numbers from
+`KR/`, `daoist/`, and `general/` and links works present in SQLite metadata.
+Changes to those catalog files take effect without rebuilding the search index.
+
+## Request limits
+
+Each client IP gets 20 requests per minute across `/api` and the versioned
+API routes combined. `/mcp` has a separate 20-request rolling minute per IP.
+Other web routes retain the configured `MDWEB_RATELIMIT`.
+
 ## Kanripo MCP
 
 The server provides Streamable HTTP access to a read-only snapshot of the
