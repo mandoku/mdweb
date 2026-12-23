@@ -29,6 +29,20 @@ def source_lines(lines):
         yield physical_line, page, line_number, line
 
 
+def with_lookahead(lines, lookahead):
+    """Append lookahead to each (content, location) pair."""
+    for i, (content, location) in enumerate(lines):
+        remaining = lookahead
+        extra = []
+        for j in range(i + 1, len(lines)):
+            if remaining <= 0:
+                break
+            take = lines[j][0][:remaining]
+            extra.append(take)
+            remaining -= len(take)
+        yield content + "".join(extra), location, len(content)
+
+
 def match_clause(query):
     # A match belongs to the line on which it starts, even if it crosses a break.
     if len(query) >= 3:

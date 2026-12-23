@@ -23,10 +23,20 @@ Section = Annotated[str, Field(pattern=r"^KR[1-6]$", description="Section ID, su
 Subsection = Annotated[str, Field(pattern=r"^KR[1-6][a-z]$", description="Subsection ID, such as KR1a")]
 Work = Annotated[str, Field(pattern=r"^KR[1-6][a-z][0-9]{4}$", description="Exact Kanripo work ID")]
 Dynasty = Annotated[str, Field(min_length=1, max_length=80, description="Recorded catalog label, such as 宋")]
+FromYear = Annotated[int, Field(description="Inclusive earliest year. Negative years represent BCE.")]
+ToYear = Annotated[int, Field(description="Inclusive latest year. Negative years represent BCE.")]
 LOG = logging.getLogger(__name__)
 
 
-class CatalogItem(TypedDict):
+class FrontmatterFields(TypedDict, total=False):
+    title_pinyin: str
+    title_english: str
+    not_before: int
+    not_after: int
+    dzt_years: list[int]
+
+
+class CatalogItem(FrontmatterFields):
     id: str
     label: str | None
     dynasty: NotRequired[str | None]
@@ -39,7 +49,7 @@ class CatalogResults(TypedDict):
     next_offset: int | None
 
 
-class Citation(TypedDict):
+class Citation(FrontmatterFields):
     reference: str
     work_id: str
     title: str
@@ -50,8 +60,14 @@ class Citation(TypedDict):
     url: str
 
 
+class TextSegment(TypedDict):
+    kind: Literal["base_text", "commentary"]
+    text: str
+
+
 class SearchHit(Citation):
     snippet: str
+    snippet_segments: list[TextSegment]
 
 
 class SearchResults(TypedDict):
@@ -65,6 +81,7 @@ class SourceLine(TypedDict):
     source_line: int
     page: str | None
     text: str
+    segments: list[TextSegment]
     truncated: bool
 
 
@@ -133,7 +150,9 @@ def create_app(snapshot, host="kanripo.org", origin="https://kanripo.org"):
         "Kanripo",
         instructions=(
             "Find catalog IDs and recorded dynasty labels with browse_catalog. "
+            "Find works by Chinese, pinyin, or English title. Year filters match catalog ranges or individual DZT years. "
             "Search literal phrases with search_passages and use get_passage before quoting. "
+            "Use the labeled text segments to distinguish base_text from commentary. "
             "Use count_matches for counts of matching lines. Results cover the indexed public master snapshot."
         ),
     )
@@ -150,9 +169,13 @@ def create_app(snapshot, host="kanripo.org", origin="https://kanripo.org"):
         dynasty: Dynasty | None = None,
         offset: Annotated[int, Field(ge=0, le=1_000_000)] = 0,
         limit: Limit = 20,
+        from_year: FromYear | None = None,
+        to_year: ToYear | None = None,
     ) -> CatalogResults:
-        """List catalog scopes and dynasty labels, or find works by ID, title, or author."""
-        return corpus.catalog(kind, offset, limit, query, section, subsection, dynasty)
+        """Browse the catalog, find works by ID, title or author, and optionally limit by year."""
+        return corpus.catalog(
+            kind, offset, limit, query, section, subsection, dynasty, from_year=from_year, to_year=to_year,
+        )
 
     @server.tool(annotations=read_only)
     def search_passages(
@@ -163,16 +186,20 @@ def create_app(snapshot, host="kanripo.org", origin="https://kanripo.org"):
         work_id: Work | None = None,
         cursor: Annotated[str, Field(max_length=64)] | None = None,
         limit: Limit = 20,
+        from_year: FromYear | None = None,
+        to_year: ToYear | None = None,
     ) -> SearchResults:
-        """Find a literal phrase of up to 33 searchable characters. Combine optional scopes."""
-        return corpus.search(query, limit, cursor, section, subsection, dynasty, work_id)
+        """Find a literal phrase of up to 33 searchable characters and return labeled snippet segments."""
+        return corpus.search(
+            query, limit, cursor, section, subsection, dynasty, work_id, from_year=from_year, to_year=to_year,
+        )
 
     @server.tool(annotations=read_only)
     def get_passage(
         reference: Annotated[str, Field(min_length=1, max_length=90)],
         context: Annotated[int, Field(ge=0, le=20)] = 5,
     ) -> Passage:
-        """Read a search hit in the source transcription with context on each side."""
+        """Read a search hit in the transcription with context and labeled segments on each line."""
         return corpus.passage(reference, context)
 
     @server.tool(annotations=read_only)
@@ -184,9 +211,13 @@ def create_app(snapshot, host="kanripo.org", origin="https://kanripo.org"):
         dynasty: Dynasty | None = None,
         work_id: Work | None = None,
         limit: Limit = 20,
+        from_year: FromYear | None = None,
+        to_year: ToYear | None = None,
     ) -> MatchCounts:
         """Count matching lines by catalog scope, work, or recorded dynasty."""
-        return corpus.counts(query, group_by, limit, section, subsection, dynasty, work_id)
+        return corpus.counts(
+            query, group_by, limit, section, subsection, dynasty, work_id, from_year=from_year, to_year=to_year,
+        )
 
     return RequestLimits(server.streamable_http_app(
         stateless_http=True,

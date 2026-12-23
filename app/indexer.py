@@ -26,7 +26,7 @@ import json
 import os
 import sqlite3
 
-from kanripo_search import LOOKAHEAD_CHARS, normalize, source_lines
+from kanripo_search import LOOKAHEAD_CHARS, normalize, source_lines, with_lookahead
 
 from .search_db import connect
 
@@ -50,18 +50,8 @@ def _emit_rows(path, txtid, juan, lookahead=LOOKAHEAD_CHARS):
                 location = f"{txtid}_{juan}:{page}:{line_no:04d}"
                 emitted.append((content, location))
 
-    for i, (content, location) in enumerate(emitted):
-        remaining = lookahead
-        extra = []
-        for j in range(i + 1, len(emitted)):
-            if remaining <= 0:
-                break
-            nxt = emitted[j][0]
-            take = nxt[:remaining]
-            extra.append(take)
-            remaining -= len(take)
-        full = content + "".join(extra)
-        yield (full, location, txtid8, len(content))
+    for content, location, line_len in with_lookahead(emitted, lookahead):
+        yield content, location, txtid8, line_len
 
 
 def _parse_filename(path):

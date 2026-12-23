@@ -11,6 +11,8 @@ import tempfile
 from pathlib import Path
 
 from .corpus import Corpus, JUAN, WORK_ID
+from .frontmatter import load_frontmatter
+from .text import indexed_masks
 
 LOG = logging.getLogger(__name__)
 UPSTREAM = re.compile(r"(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)kanripo/(KR[1-6][a-z][0-9]{4})(?:\.git)?")
@@ -56,7 +58,7 @@ def export_work(repo, dest):
     return target.exists()
 
 
-def build_snapshot(mirror, metadata, destination, works=()):
+def build_snapshot(mirror, metadata, destination, works=(), *, frontmatter=None):
     if destination.exists() or destination.is_symlink():
         raise ValueError("The snapshot destination already exists.")
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}", destination.name):
@@ -86,10 +88,10 @@ def build_snapshot(mirror, metadata, destination, works=()):
         if not exported or (works and skipped):
             raise ValueError("One or more requested works could not be exported.")
 
-        finish_snapshot(staging, destination, metadata)
+        finish_snapshot(staging, destination, metadata, frontmatter=frontmatter)
 
 
-def finish_snapshot(staging, destination, metadata, *, resume=False):
+def finish_snapshot(staging, destination, metadata, *, resume=False, frontmatter=None):
     """Index an exported source snapshot and promote it after validation."""
     from app.indexer import build_corpus_direct, load_metadata
 
@@ -115,6 +117,15 @@ def finish_snapshot(staging, destination, metadata, *, resume=False):
             "INSERT OR IGNORE INTO metadata(txtid, collection) VALUES (?, ?)",
             ((work, work[:4]) for work in exported),
         )
+        load_frontmatter(db, frontmatter, exported)
+        db.execute("DROP TABLE IF EXISTS snippet_masks")
+        db.execute("CREATE TABLE snippet_masks(location TEXT PRIMARY KEY, mask TEXT NOT NULL) WITHOUT ROWID")
+        for path in texts.glob("*/*/*.txt"):
+            work, _, juan = path.stem.partition("_")
+            if work not in exported or work != path.parent.name or not JUAN.fullmatch(juan):
+                continue
+            with path.open(encoding="utf-8") as source:
+                db.executemany("INSERT INTO snippet_masks VALUES (?, ?)", indexed_masks(source, path.stem))
         db.commit()
         db.execute("PRAGMA journal_mode=DELETE").fetchone()
     finally:
@@ -133,13 +144,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mirror", required=True, type=Path)
     parser.add_argument("--metadata", required=True, type=Path)
+    parser.add_argument("--frontmatter", type=Path, help="Optional BKK frontmatter CSV.")
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--work", action="append", default=[], help="Limit the snapshot to these work IDs.")
     args = parser.parse_args()
     if any(not WORK_ID.fullmatch(work) for work in args.work):
         parser.error("--work requires an eight-character Kanripo ID")
     logging.basicConfig(level=logging.INFO)
-    build_snapshot(args.mirror, args.metadata, args.output, args.work)
+    build_snapshot(args.mirror, args.metadata, args.output, args.work, frontmatter=args.frontmatter)
 
 
 if __name__ == "__main__":

@@ -16,6 +16,22 @@ for transcription context and use `count_matches` for counts of matching lines.
 Search uses the index's character normalization, including punctuation removal.
 Short queries are supported with a three-second query deadline.
 
+With BKK frontmatter, work lookup accepts Chinese, English, and pinyin titles.
+Pinyin tone marks are optional. Catalog entries and citations include translated
+titles, catalog year bounds, and individual DZT years when available. The CSV
+Chinese title takes precedence, and the earlier title remains searchable.
+Use inclusive `from_year` and `to_year` in `browse_catalog`, `search_passages`,
+or `count_matches`. Either bound can be omitted. Negative years represent BCE.
+A work qualifies if its catalog range overlaps the request or an individual
+DZT year falls inside it. Year filters require an enriched snapshot.
+
+Search hits include ordered `snippet_segments`, and each passage line includes
+ordered `segments`. Each segment has `text` and a `kind` of `base_text` or
+`commentary`. ASCII and full-width parentheses mark commentary, including
+nested parentheses and spans that continue across lines within a juan. Passage
+segments preserve the source parentheses. Search and counts cover both kinds of
+text, and the original `snippet` and line `text` fields are still available.
+
 ### Build and run
 
 With the existing MdWeb environment and a local mirror of the public Kanripo
@@ -27,11 +43,15 @@ before a release and review the builder's skipped-work log for coverage gaps.
 python -m kanripo_mcp.build_snapshot \
   --mirror /home/Shared/krpdev/gh \
   --metadata /home/Shared/krpdev/system \
+  --frontmatter /home/chris/Dropbox/projects/bkk/catalog/frontmatter.csv \
   --output data/mcp/2026-12-02
 ```
 
-Pass repeated `--work KR1a0001` arguments for a small test snapshot. A completed
-snapshot contains both the index and the source files. Keep it immutable after
+The optional `--frontmatter` file is read during the build. Pass repeated
+`--work KR1a0001` arguments for a small test snapshot. A completed
+snapshot contains both the index and the source files. New builds index
+commentary labels for search snippets. Older snapshots derive them from the
+source files on request. Keep the snapshot immutable after
 publication. Each service start resolves the version directory once. Cursors
 and passage references apply to that version.
 
