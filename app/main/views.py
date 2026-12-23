@@ -185,18 +185,32 @@ def showtext(juan="Readme.org", id=0, coll=None, seq=0, branch="master", user="k
     gh_owners = ([session['user']] if logged_in else []) + [uid]
 
     def read_local(rel):
-        """Read `rel` from the local git repo at `repo_dir` for `branch`."""
+        """Read `rel` for `branch` from the local git repo at `repo_dir`.
+
+        On master the checked-out working tree is preferred. If the file
+        is missing or empty there (e.g. the repo is checked out on another
+        branch such as `_data`), fall back to the git objects for the
+        local branch and then for origin/<branch>, so a stale or wrong
+        checkout cannot hide a text that exists in the repository.
+        """
         if branch == "master":
             try:
                 with open("%s/%s" % (repo_dir, rel), "rb") as fh:
-                    return fh.read()
+                    data = fh.read()
+                if data:
+                    return data
             except Exception:
-                return b""
+                pass
         try:
             repo = git.Repo(repo_dir)
-            return repo.tree(branch)[rel].data_stream.read()
         except Exception:
             return b""
+        for ref in (branch, "origin/%s" % branch):
+            try:
+                return repo.tree(ref)[rel].data_stream.read()
+            except Exception:
+                continue
+        return b""
 
     def fetch_gh(rel):
         """Try each candidate owner's fork on raw.githubusercontent.com."""
